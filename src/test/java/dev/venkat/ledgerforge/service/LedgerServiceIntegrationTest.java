@@ -74,11 +74,12 @@ class LedgerServiceIntegrationTest {
 
     @Test void insufficientFundsRollBacksIdempotencyLedgerAndOutbox() {
         var source = account("alice", "USD", "10.00"); var target = account("alice", "USD", "0.00");
+        int outboxEventsBefore = db.queryForObject("SELECT count(*) FROM outbox_events", Integer.class);
         assertThatThrownBy(() -> tx.execute(s -> ledger.transfer("alice", "too-much", new Requests.Transfer(source.id(), target.id(), new BigDecimal("10.01")))))
             .isInstanceOf(LedgerException.class).hasMessageContaining("Insufficient funds");
         assertThat(tx.execute(s -> ledger.getAccount("alice", source.id())).balance()).isEqualByComparingTo("10.00");
         assertThat(db.queryForObject("SELECT count(*) FROM idempotency_keys WHERE key='too-much'", Integer.class)).isZero();
-        assertThat(db.queryForObject("SELECT count(*) FROM outbox_events", Integer.class)).isZero();
+        assertThat(db.queryForObject("SELECT count(*) FROM outbox_events", Integer.class)).isEqualTo(outboxEventsBefore);
     }
 
     @Test void concurrentDebitsCannotSpendTheSameBalanceTwice() throws Exception {
@@ -110,17 +111,17 @@ class LedgerServiceIntegrationTest {
 
     @Test void outboxFailureRemainsPendingAndAcknowledgementMarksPublished() {
         var source = account("alice", "USD", "5.00"); var target = account("alice", "USD", "0.00");
-        tx.execute(s -> ledger.transfer("alice", "outbox-1", new Requests.Transfer(source.id(), target.id(), new BigDecimal("1.00"))));
+        var transfer = tx.execute(s -> ledger.transfer("alice", "outbox-1", new Requests.Transfer(source.id(), target.id(), new BigDecimal("1.00"))));
         @SuppressWarnings("unchecked") KafkaTemplate<String, String> kafka = mock(KafkaTemplate.class);
         when(kafka.send(eq("ledger.events.v1"), anyString(), anyString()))
             .thenReturn(java.util.concurrent.CompletableFuture.failedFuture(new RuntimeException("broker down")));
         var publisher = new OutboxPublisher(db, kafka, JsonMapper.builder().findAndAddModules().build(), "ledger.events.v1");
         tx.executeWithoutResult(s -> publisher.publishBatch());
-        assertThat(db.queryForObject("SELECT published_at IS NULL FROM outbox_events", Boolean.class)).isTrue();
+        assertThat(db.queryForObject("SELECT published_at IS NULL FROM outbox_events WHERE aggregate_id=?", Boolean.class, transfer.transactionId())).isTrue();
         when(kafka.send(eq("ledger.events.v1"), anyString(), anyString()))
             .thenReturn(java.util.concurrent.CompletableFuture.completedFuture(null));
         tx.executeWithoutResult(s -> publisher.publishBatch());
-        assertThat(db.queryForObject("SELECT published_at IS NOT NULL FROM outbox_events", Boolean.class)).isTrue();
+        assertThat(db.queryForObject("SELECT published_at IS NOT NULL FROM outbox_events WHERE aggregate_id=?", Boolean.class, transfer.transactionId())).isTrue();
     }
 
     @Test void consumerDeduplicatesRedeliveryByEventId() throws Exception {
