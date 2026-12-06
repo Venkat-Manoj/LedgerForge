@@ -1,5 +1,7 @@
 # LedgerForge
 
+[![LedgerForge CI](https://github.com/Venkat-Manoj/LedgerForge/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Venkat-Manoj/LedgerForge/actions/workflows/ci.yml)
+
 LedgerForge is an educational transaction and ledger service built to make idempotency, database concurrency, and event publication visible. It is a local engineering project, not a payment processor or production banking system.
 
 ## Architecture
@@ -26,7 +28,7 @@ flowchart LR
 
 ## Local stack
 
-Install Docker Desktop and Java 21. The local machine used during this implementation did not have Docker or Maven installed, so the Compose stack and database integration tests have not been executed here.
+Install Docker Desktop and Java 21. During local development, Docker and Maven were unavailable, so the full Compose stack and local database integration tests were not run on that machine. GitHub Actions separately verified the Maven build and PostgreSQL-backed integration tests; see the CI verification record below.
 
 ```powershell
 Copy-Item .env.example .env
@@ -54,6 +56,12 @@ The database initializes with `schema.sql`; ledger rows reject SQL update/delete
 mvn -B verify
 k6 run --vus 1 --duration 30s load/k6-transfers.js
 ```
+
+### GitHub Actions verification
+
+[Run #6](https://github.com/Venkat-Manoj/LedgerForge/actions/runs/47616274269) passed on GitHub Actions with Temurin JDK 21 and PostgreSQL 18.7. The workflow ran `mvn -B verify`, compiled 11 application source files and 2 test source files, passed 3 API safety tests and 6 PostgreSQL-backed integration tests, and packaged the Spring Boot JAR. Total: **9 passed, 0 failed, 0 errors, 0 skipped**.
+
+This CI run does not verify the full local Docker Compose stack. Kafka, Redis, Prometheus, and Grafana have not been operationally verified as part of this run.
 
 The integration suite uses PostgreSQL Testcontainers and skips when Docker is unavailable. It covers idempotent replay and key misuse, double-entry transfers, insufficient-funds rollback, concurrent debits, append-only enforcement, outbox failure/retry, and consumer redelivery deduplication. CI runs the PostgreSQL tests on GitHub-hosted Linux. Kafka broker outage/recovery and Redis fail-closed behavior still need container-level integration coverage.
 
