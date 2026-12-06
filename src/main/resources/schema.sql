@@ -11,11 +11,11 @@ CREATE TABLE IF NOT EXISTS ledger_entries (
 );
 CREATE INDEX IF NOT EXISTS idx_ledger_account_created ON ledger_entries(account_id, created_at DESC, id);
 CREATE INDEX IF NOT EXISTS idx_ledger_transaction ON ledger_entries(transaction_id);
-CREATE OR REPLACE FUNCTION reject_ledger_entry_mutation() RETURNS trigger AS $$
-BEGIN
-  RAISE EXCEPTION 'ledger_entries are append-only';
-END;
-$$ LANGUAGE plpgsql;
+CREATE OR REPLACE FUNCTION reject_ledger_entry_mutation() RETURNS trigger
+LANGUAGE plpgsql
+AS 'BEGIN
+  RAISE EXCEPTION ''ledger_entries are append-only'';
+END';
 DROP TRIGGER IF EXISTS ledger_entries_append_only ON ledger_entries;
 CREATE TRIGGER ledger_entries_append_only BEFORE UPDATE OR DELETE ON ledger_entries
   FOR EACH ROW EXECUTE FUNCTION reject_ledger_entry_mutation();
